@@ -1,0 +1,11 @@
+import {test, before, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {server} from '../backend/server.mjs';
+let base,cookie;
+before(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;});
+after(()=>new Promise(r=>server.close(r)));
+test('homepage and frontend assets load',async()=>{for(const path of ['/','/style.css','/app.js'])assert.equal((await fetch(base+path)).status,200)});
+test('health reports demo mode',async()=>{assert.deepEqual(await (await fetch(base+'/api/health')).json(),{ok:true,mode:'demo'})});
+test('demo session saves a request, moderation and assignment',async()=>{let res=await fetch(base+'/api/state');cookie=res.headers.get('set-cookie').split(';')[0];let d=await res.json();d.requests.push({id:'test',category:'education',area:'Pune',description:'Fictional test request',status:'pending',mine:true});const put=async()=>await fetch(base+'/api/state',{method:'PUT',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify(d)});assert.equal((await put()).status,200);d.requests.at(-1).status='open';assert.equal((await put()).status,200);d.requests.at(-1).status='assigned';d.requests.at(-1).volunteer='Rohan (demo)';assert.equal((await put()).status,200);res=await fetch(base+'/api/state',{headers:{cookie}});assert.equal((await res.json()).requests.at(-1).status,'assigned');res=await fetch(base+'/api/state');assert.equal((await res.json()).requests.some(x=>x.id==='test'),false);});
+test('invalid state is rejected',async()=>{const r=await fetch(base+'/api/state',{method:'PUT',headers:{cookie,'Content-Type':'application/json'},body:JSON.stringify({requests:[{id:'bad'}],donations:[]})});assert.equal(r.status,400)});
+test('reset restores sample state',async()=>{const r=await fetch(base+'/api/state',{method:'DELETE',headers:{cookie}});assert.equal((await r.json()).requests.length,3)});
